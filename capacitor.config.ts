@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.potionsort.puzzle',
+  appId: 'com.oneaddtwo.potionsort',
   appName: 'Potion Sort',
   webDir: 'dist',
   server: {
@@ -10,3 +10,9 @@ const config: CapacitorConfig = {
 };
 
 export default config;
+
+
+
+
+
+

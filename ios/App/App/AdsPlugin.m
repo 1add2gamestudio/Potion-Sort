@@ -22,7 +22,7 @@ static const NSTimeInterval kAdsPurchaseTimeout = 180.0; // buy / restore
 // CAPBridgedPlugin registration (written out instead of the CAP_PLUGIN
 // macro, which declares its own @interface/@implementation and clashes
 // with the class extension above).
-- (NSString *)identifier { return @"Ads"; }
+- (NSString *)identifier { return @"AdsPlugin"; }
 - (NSString *)jsName { return @"Ads"; }
 - (NSArray<CAPPluginMethod *> *)pluginMethods {
     return @[

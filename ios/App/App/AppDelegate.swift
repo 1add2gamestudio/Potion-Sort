@@ -54,7 +54,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                      open url: URL,
                      options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
         // 转发给 NbSDK（Facebook 等广告源的回跳处理）
-        return AdsBootstrap.handleOpenURL(url, options: options)
+        return AdsBootstrap.handleOpen(url, options: options)
     }
 
     func applicationWillTerminate(_ application: UIApplication) {

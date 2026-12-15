@@ -57,20 +57,24 @@ static const NSTimeInterval kAdsPurchaseTimeout = 180.0; // buy / restore
         [weakSelf resolveInterstitialShown:NO error:msg ?: @"interstitial_failed"];
     };
 
-    // Reward is granted ONLY on onRewardVideoFinish. The doc has no
-    // "rewarded closed early" callback, so an early close is covered by
-    // the timeout in showRewarded: (rewarded=NO, game continues).
+    // Reward is granted ONLY on onRewardVideoFinish.
     callback.onRewardVideoFinish = ^(int actualAdType) {
         [weakSelf resolveRewarded:YES error:nil];
     };
     callback.onRewardVideoShowFail = ^(NSString *msg, int actualAdType) {
         [weakSelf resolveRewarded:NO error:msg ?: @"rewarded_failed"];
     };
+    // Closed before finishing: no reward, but resolve immediately instead
+    // of leaving the game waiting for the timeout. (If Finish already
+    // resolved, this is a no-op.)
+    callback.onRewardVideoClose = ^(int actualAdType) {
+        [weakSelf resolveRewarded:NO error:@"rewarded_closed_early"];
+    };
 
     callback.onInAppPurchaseCallBack = ^(BOOL isSuccess, NSString *errorMsg, NSString *info, NSString *transactionID) {
         [weakSelf resolveBuySuccess:isSuccess error:isSuccess ? nil : (errorMsg ?: @"purchase_failed")];
     };
-    callback.onRestorePurchaseCallBack = ^(BOOL success, NSString *message, NSString *productId) {
+    callback.onRestoreInAppPurchaseCallBack = ^(BOOL success, NSString *message, NSString *productId) {
         [weakSelf resolveRestoreSuccess:success
                              productIds:(success && productId.length > 0) ? @[productId] : @[]
                                   error:success ? nil : (message ?: @"restore_failed")];
@@ -104,7 +108,7 @@ static const NSTimeInterval kAdsPurchaseTimeout = 180.0; // buy / restore
 }
 
 - (void)buyRemoveAds:(CAPPluginCall *)call {
-    NSString *productId = [call getString:@"productId"];
+    NSString *productId = call.options[@"productId"];
     if (productId.length == 0) {
         [call resolve:@{@"success": @NO, @"error": @"missing_product_id"}];
         return;
@@ -116,11 +120,18 @@ static const NSTimeInterval kAdsPurchaseTimeout = 180.0; // buy / restore
         }
         self.pendingBuyCall = call;
         [self armTimeoutForBuyCall:call];
-        [[ExAdsHeader shareHeader] ExAdsBuyProductWithProductID:productId];
+        [[ExAdsHeader shareHeader] ExAdsLaunchInAppPurchase:productId];
     });
 }
 
 - (void)restorePurchases:(CAPPluginCall *)call {
+    // NbSDK 1.1.0 restores one product at a time, so the game passes the
+    // remove-ads product ID.
+    NSString *productId = call.options[@"productId"];
+    if (productId.length == 0) {
+        [call resolve:@{@"success": @NO, @"productIds": @[], @"error": @"missing_product_id"}];
+        return;
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self.pendingRestoreCall != nil) {
             [call resolve:@{@"success": @NO, @"productIds": @[], @"error": @"restore_already_in_flight"}];
@@ -128,14 +139,18 @@ static const NSTimeInterval kAdsPurchaseTimeout = 180.0; // buy / restore
         }
         self.pendingRestoreCall = call;
         [self armTimeoutForRestoreCall:call];
-        [[ExAdsHeader shareHeader] ExAdsRestorePurchases];
+        [[ExAdsHeader shareHeader] ExAdsRestoreInAppPurchase:productId];
     });
 }
 
 - (void)setAdFree:(CAPPluginCall *)call {
-    BOOL adFree = [call getBool:@"adFree" defaultValue:NO];
+    BOOL adFree = [call.options[@"adFree"] boolValue];
     dispatch_async(dispatch_get_main_queue(), ^{
-        [[ExAdsHeader shareHeader] ExAdsSetAdFree:adFree];
+        if (adFree) {
+            [[ExAdsHeader shareHeader] ExAdsSetRemoveAdWithType:ExAdsRemoveTypeAll enable:YES];
+        } else {
+            [[ExAdsHeader shareHeader] ExAdsCloseRemoveAd];
+        }
         [call resolve];
     });
 }

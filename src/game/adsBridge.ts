@@ -18,7 +18,7 @@ export interface AdsPlugin {
   /** Buy the remove-ads product. Resolves success=false with error on failure/cancel. */
   buyRemoveAds(options: { productId: string }): Promise<{ success: boolean; error?: string }>;
   /** Restore previous purchases. Resolves with restored product IDs. */
-  restorePurchases(): Promise<{ success: boolean; productIds: string[]; error?: string }>;
+  restorePurchases(options: { productId: string }): Promise<{ success: boolean; productIds: string[]; error?: string }>;
   /** Tell the SDK the user is ad-free (after purchase / restore). */
   setAdFree(options: { adFree: boolean }): Promise<void>;
 }
@@ -61,7 +61,7 @@ export async function restorePurchasesNative(): Promise<{
   error?: string;
 }> {
   try {
-    return await Ads.restorePurchases();
+    return await Ads.restorePurchases({ productId: REMOVE_ADS_PRODUCT_ID });
   } catch (e) {
     return { success: false, productIds: [], error: String(e) };
   }

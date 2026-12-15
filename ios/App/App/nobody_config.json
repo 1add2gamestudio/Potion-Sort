@@ -1,0 +1,37 @@
+{
+  "isLog": false,
+  "packageName": "com.potionsort.puzzle",
+  "defaultAggregation": "ironsource",
+  "isAppKey": "2a57fa3a5",
+  "admobAppId": "ca-app-pub-3940256099942544~3347511713",
+  "facebookAppId": "1208973938478058",
+  "facebookClientToken": "975d11a482770a65dc037621a3d4af86",
+  "seAppKey": "e34590372a952e92",
+  "adjustToken": "ctruofuqf7cw",
+  "signList": [],
+  "bannerIdList": [
+    "octqc2hg69j52xj8"
+  ],
+  "interIdList": [
+    "oxxkr7bxwv24zrro"
+  ],
+  "rewardIdList": [
+    "wun912x6g91l4rh4"
+  ],
+  "nativeAdIdList": [
+    ""
+  ],
+  "splashIdList": [],
+  "maxSdkKey": "",
+  "maxBannerIdList": [],
+  "maxInterIdList": [],
+  "maxRewardIdList": [],
+  "maxNativeIdList": [],
+  "maxSplashIdList": [],
+  "purchaseConfig": {
+    "consumableProductList": [],
+    "nonConsumableProductList": [],
+    "subscribeProductList": [],
+    "iapAdjustRevenueToken": ""
+  }
+}

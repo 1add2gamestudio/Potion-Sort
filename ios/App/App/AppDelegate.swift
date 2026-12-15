@@ -12,6 +12,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // 会被 iPhone 侧面的静音拨片直接掐掉，表现为"游戏完全没声音"。
         // 显式设为 playback（游戏/音乐类 App 的标准做法），让声音不依赖静音拨片。
         configureAudioSession()
+        // NbSDK 广告初始化（内部读 nobody_config.json / GoogleService-Info.plist）
+        AdsBootstrap.start(with: application, launchOptions: launchOptions)
         return true
     }
 
@@ -44,6 +46,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // Restart any tasks that were paused (or not yet started) while the application was inactive. If the application was previously in the background, optionally refresh the user interface.
         // 来电、切后台等中断后重新激活音频会话，否则回来后依旧静音。
         configureAudioSession()
+        // 触发 ATT 跟踪许可弹窗（NbSDK 内部处理，只弹一次）
+        AdsBootstrap.handleDidBecomeActive()
+    }
+
+    func application(_ app: UIApplication,
+                     open url: URL,
+                     options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        // 转发给 NbSDK（Facebook 等广告源的回跳处理）
+        return AdsBootstrap.handleOpenURL(url, options: options)
     }
 
     func applicationWillTerminate(_ application: UIApplication) {

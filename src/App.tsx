@@ -28,6 +28,13 @@ import {
   type AdRequest,
 } from './game/adService';
 import {
+  buyRemoveAdsNative,
+  isNativeAdsAvailable,
+  setNativeAdFree,
+  showNativeInterstitial,
+  showNativeRewarded,
+} from './game/adsBridge';
+import {
   applyDailyLoginReward,
   computeNextDailyStreak,
   isDailyRewardAvailable,
@@ -172,6 +179,14 @@ export default function App() {
 
   const bgmEnabledRef = useRef(profile.bgmEnabled);
   bgmEnabledRef.current = profile.bgmEnabled;
+
+  // If the player already bought Remove Ads, tell the ad SDK at startup.
+  useEffect(() => {
+    if (profile.adsRemoved && isNativeAdsAvailable()) {
+      void setNativeAdFree(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Unlock AudioContext & BGM synchronously inside the first user gesture (required by iOS Safari/WKWebView)
   useEffect(() => {
@@ -419,7 +434,7 @@ export default function App() {
       ) {
         e.preventDefault();
         if (modal === 'REMOVE_ADS_CONFIRM' && adRequest?.isInterstitial) {
-          setModal('AD_SIMULATION');
+          runAdRequest(adRequest);
         } else if (modal === 'NO_LIVES' && screen === 'PLAYING' && profile.lives <= 0) {
           setModal('NONE');
           setScreen('HOME');
@@ -848,7 +863,53 @@ export default function App() {
     setModal('NONE');
   };
 
+  // Latest handleCompleteAd for native ad callbacks (they fire asynchronously).
+  const handleCompleteAdRef = useRef(handleCompleteAd);
+  handleCompleteAdRef.current = handleCompleteAd;
+
+  /**
+   * Entry point for every ad trigger.
+   * Native (iOS): call the NbSDK bridge; completion/failure resolves the flow.
+   * Web/dev: fall back to the built-in AD_SIMULATION modal.
+   */
+  const runAdRequest = (req: AdRequest) => {
+    setAdRequest(req);
+    if (!isNativeAdsAvailable()) {
+      setModal('AD_SIMULATION');
+      return;
+    }
+    if (req.isInterstitial) {
+      void showNativeInterstitial().then(() => {
+        // Close or fail: either way the player proceeds to the next level.
+        handleCompleteAdRef.current();
+      });
+    } else {
+      void showNativeRewarded().then(({ rewarded }) => {
+        if (rewarded) {
+          handleCompleteAdRef.current();
+        } else {
+          // No reward: stay on the current modal (VICTORY / DEFEAT / NO_LIVES).
+          setAdRequest(null);
+        }
+      });
+    }
+  };
+
   const handleConfirmRemoveAds = () => {
+    if (isNativeAdsAvailable() && !profile.adsRemoved) {
+      void buyRemoveAdsNative().then(({ success }) => {
+        if (success) {
+          void setNativeAdFree(true);
+          finishRemoveAdsPurchase();
+        }
+        // Failure/cancel: stay on the confirm modal, nothing granted.
+      });
+      return;
+    }
+    finishRemoveAdsPurchase();
+  };
+
+  const finishRemoveAdsPurchase = () => {
     setProfile((curr) => applyRemoveAdsPurchase(curr));
     clearsSinceInterstitialRef.current = 0;
     playShopPurchaseSound(profile.soundEnabled);
@@ -887,13 +948,12 @@ export default function App() {
 
     if (pacing.shouldShow) {
       const i18n = createI18nValue(profile.language);
-      setAdRequest({
+      runAdRequest({
         kind: 'interstitial_next_level',
         label: i18n.t('interstitialTitle'),
         isInterstitial: true,
         pendingNextLevel: nextLvl,
       });
-      setModal('AD_SIMULATION');
       return;
     }
     startCampaignLevel(nextLvl);
@@ -1013,7 +1073,7 @@ export default function App() {
             dailyReward={pendingDailyReward}
             onCloseModal={() => {
               if (modal === 'REMOVE_ADS_CONFIRM' && adRequest?.isInterstitial) {
-                setModal('AD_SIMULATION');
+                runAdRequest(adRequest);
                 return;
               }
               if (modal === 'NO_LIVES' && screen === 'PLAYING' && profile.lives <= 0) {
@@ -1031,8 +1091,7 @@ export default function App() {
             onContinueAfterDefeat={handleContinueAfterDefeat}
             onRetryAfterDefeat={handleRetryAfterDefeat}
             onTriggerAd={(req) => {
-              setAdRequest(req);
-              setModal('AD_SIMULATION');
+              runAdRequest(req);
             }}
             onCompleteAd={handleCompleteAd}
             onOpenRemoveAds={() => setModal('REMOVE_ADS_CONFIRM')}

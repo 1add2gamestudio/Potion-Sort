@@ -86,7 +86,6 @@ interface GameModalsProps {
     key: 'soundEnabled' | 'bgmEnabled' | 'hapticsEnabled' | 'colorSymbolsEnabled'
   ) => void;
   onSelectLanguage: (lang: LanguageCode) => void;
-  onResetSave: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -120,7 +119,6 @@ export const GameModals: React.FC<GameModalsProps> = ({
   onRefillLivesWithCoins,
   onToggleSetting,
   onSelectLanguage,
-  onResetSave,
 }) => {
   const { t, ingredientName } = useI18n();
   const [adSecondsLeft, setAdSecondsLeft] = useState(2);
@@ -696,35 +694,24 @@ export const GameModals: React.FC<GameModalsProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2">
-              {MONETIZATION_ENABLED && (
-              <button
-                type="button"
-                disabled={profile.adsRemoved}
-                onClick={() => {
-                  tapFeedback();
-                  onOpenRemoveAds();
-                }}
-                className="candy-btn-gold w-full py-2.5 text-white text-xs font-black game-stroke-xs flex items-center justify-center gap-2 cursor-pointer disabled:cursor-default"
-              >
-                <ShieldCheck3DIcon className="w-5 h-5 shrink-0" />
-                <span>
-                  {profile.adsRemoved ? t('removeAdsOwned') : t('removeAdsBuy')}
-                </span>
-              </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  tapFeedback();
-                  onResetSave();
-                }}
-                className="w-full py-1 text-[11px] font-black text-[#FFF7DF] hover:underline cursor-pointer"
-              >
-                {t('resetProgressBtn')}
-              </button>
-            </div>
+            {MONETIZATION_ENABLED && (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={profile.adsRemoved}
+                  onClick={() => {
+                    tapFeedback();
+                    onOpenRemoveAds();
+                  }}
+                  className="candy-btn-gold w-full py-2.5 text-white text-xs font-black game-stroke-xs flex items-center justify-center gap-2 cursor-pointer disabled:cursor-default"
+                >
+                  <ShieldCheck3DIcon className="w-5 h-5 shrink-0" />
+                  <span>
+                    {profile.adsRemoved ? t('removeAdsOwned') : t('removeAdsBuy')}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 

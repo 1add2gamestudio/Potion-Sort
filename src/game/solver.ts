@@ -1,7 +1,10 @@
 import {
+  applyShuffleBooster,
   canPour,
+  cloneBottles,
   executePour,
   getTopContiguousCount,
+  hasValidMoves,
   isBottleComplete,
   isLevelComplete,
 } from './engine';
@@ -177,4 +180,87 @@ export function solveLevel(
   }
 
   return null;
+}
+
+function countUnlockedEmptyBottles(bottles: Bottle[]): number {
+  return bottles.filter((b) => b.layers.length === 0 && b.obstacle.type === 'none').length;
+}
+
+function countValidPourMoves(bottles: Bottle[]): number {
+  let count = 0;
+  for (let i = 0; i < bottles.length; i++) {
+    for (let j = 0; j < bottles.length; j++) {
+      if (i !== j && canPour(bottles[i], bottles[j])) {
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+/**
+ * Applies up to `maxSteps` opening streak auto-pours along an actual verified
+ * winning path from `solveLevel`, guaranteeing the board always stays 100%
+ * solvable with comfortable valid moves remaining (never deadlocking on entry).
+ */
+export function applySafeStreakAutoPours(
+  initialBottles: Bottle[],
+  maxSteps: number
+): { bottles: Bottle[]; applied: number } {
+  if (maxSteps <= 0 || isLevelComplete(initialBottles)) {
+    return { bottles: cloneBottles(initialBottles), applied: 0 };
+  }
+
+  const solution = solveLevel(initialBottles, 16000);
+  if (!solution || solution.length <= 1) {
+    return { bottles: cloneBottles(initialBottles), applied: 0 };
+  }
+
+  const stepsToRun = Math.min(maxSteps, solution.length - 1);
+  let nextState = cloneBottles(initialBottles);
+  let applied = 0;
+
+  for (let i = 0; i < stepsToRun; i++) {
+    const step = solution[i];
+    const out = executePour(nextState, step.sourceId, step.targetId);
+    if (!out || isLevelComplete(out.bottles) || !hasValidMoves(out.bottles)) {
+      break;
+    }
+    // Keep at least one open empty bottle or >= 2 valid moves so opening never feels cramped/trapped
+    if (
+      countUnlockedEmptyBottles(out.bottles) === 0 &&
+      countValidPourMoves(out.bottles) < 2
+    ) {
+      break;
+    }
+    nextState = out.bottles;
+    applied += 1;
+  }
+
+  return { bottles: nextState, applied };
+}
+
+/**
+ * Shuffles unlocked, incomplete bottles while preferring a board verified
+ * solvable (and never turning a playable board into one with zero valid moves).
+ */
+export function applySolvableShuffle(bottles: Bottle[], seed = Date.now()): Bottle[] {
+  const initialKey = canonicalStateKey(bottles);
+  let validMoveFallback: Bottle[] | null = null;
+
+  for (let attempt = 0; attempt < 36; attempt++) {
+    const candidate = applyShuffleBooster(bottles, (seed + Math.imul(attempt, 7919)) >>> 0);
+    if (isLevelComplete(candidate) || !hasValidMoves(candidate)) continue;
+    const isDifferent = canonicalStateKey(candidate) !== initialKey;
+    if (!validMoveFallback && isDifferent) {
+      validMoveFallback = candidate;
+    }
+    if (isDifferent && solveLevel(candidate, 5000) !== null) {
+      return candidate;
+    }
+  }
+
+  if (validMoveFallback) return validMoveFallback;
+  if (hasValidMoves(bottles)) return cloneBottles(bottles);
+  return applyShuffleBooster(bottles, seed);
 }

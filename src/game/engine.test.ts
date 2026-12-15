@@ -5,10 +5,11 @@ import {
   applyShuffleBooster,
   canPour,
   executePour,
+  hasValidMoves,
   isLevelComplete,
 } from './engine';
 import { EVENT_TRIALS, getLevelSpec, getTrialLevelSpec } from './levelGenerator';
-import { solveLevel } from './solver';
+import { applySafeStreakAutoPours, applySolvableShuffle, solveLevel } from './solver';
 import type { Bottle } from './types';
 
 test('Level 1 solves cleanly in deterministic steps', () => {
@@ -147,4 +148,35 @@ test('Shuffle and +1 Extra Flask boosters preserve total layer counts and add ca
   assert.equal(emergencyThird.length, lv5.bottles.length + 3);
   const blockedFourth = addExtraFlaskBooster(emergencyThird, 3);
   assert.equal(blockedFourth.length, lv5.bottles.length + 3);
+});
+
+test('Streak auto-pours (1 and 2 steps) never deadlock or break solvability across Levels 1 through 60', () => {
+  for (let lvl = 1; lvl <= 60; lvl++) {
+    const spec = getLevelSpec(lvl);
+    for (const steps of [1, 2]) {
+      const { bottles: afterAuto, applied } = applySafeStreakAutoPours(spec.bottles, steps);
+      assert.ok(applied >= 1, `Level ${lvl} should apply at least 1 safe auto-pour`);
+      assert.equal(
+        hasValidMoves(afterAuto),
+        true,
+        `Level ${lvl} (autoPours=${steps}) must still have valid moves on entry`
+      );
+      assert.equal(
+        isLevelComplete(afterAuto),
+        false,
+        `Level ${lvl} (autoPours=${steps}) must not complete before player plays`
+      );
+      assert.ok(
+        solveLevel(afterAuto, 16000) !== null,
+        `Level ${lvl} (autoPours=${steps}) must remain 100% solvable without extra flasks`
+      );
+    }
+  }
+});
+
+test('applySolvableShuffle keeps Level 5 solvable with valid moves', () => {
+  const lv5 = getLevelSpec(5);
+  const shuffled = applySolvableShuffle(lv5.bottles, 12345);
+  assert.equal(hasValidMoves(shuffled), true);
+  assert.ok(solveLevel(shuffled, 16000) !== null);
 });

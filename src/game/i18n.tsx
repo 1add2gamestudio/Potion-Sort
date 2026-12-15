@@ -58,6 +58,8 @@ const ZH = {
   reactBoughtBooster: '花费 {cost} 金币立即补充了道具！',
   reactFoxCheer: '加油哦！把同色魔药倒在一起吧～',
   reactDragonCheer: '嗷呜！这局一定能轻松通关！',
+  reactStuckUseBooster: '哎呀卡住了！试试用下方的撤回、洗牌或加空瓶破局吧～',
+  reactStuckNoBoosters: '哎呀，没有可倾倒的步骤，道具也用光了…我们重整旗鼓再战吧！',
 
   // Modals — Paused
   pauseTitle: '游戏已暂停',
@@ -310,6 +312,8 @@ const EN: Record<I18nKey, string> = {
   reactBoughtBooster: 'Spent {cost} Coins for +1 booster!',
   reactFoxCheer: 'You got this! Match the colors!',
   reactDragonCheer: 'Rawr! Let us clear this brew!',
+  reactStuckUseBooster: 'Stuck! Try Undo, Shuffle, or an Extra Flask below!',
+  reactStuckNoBoosters: 'Oh no—no pours or boosters left! Let us regroup and try again!',
 
   // Modals — Paused
   pauseTitle: 'Game Paused',

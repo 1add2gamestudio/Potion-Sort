@@ -1,4 +1,4 @@
-import { isBottleComplete } from './engine';
+import { hasValidMoves, isBottleComplete } from './engine';
 import { solveLevel } from './solver';
 import {
   BOTTLE_CAPACITY,
@@ -383,10 +383,13 @@ function generateCandidateBottles(
   }
 
   // Ensure no bottle starts already solved
-  if (bottles.some((b) => isBottleComplete(b))) {
-    const first = bottles[0].layers[BOTTLE_CAPACITY - 1];
-    bottles[0].layers[BOTTLE_CAPACITY - 1] = bottles[1].layers[0];
-    bottles[1].layers[0] = first;
+  for (let i = 0; i < colorCount; i++) {
+    if (isBottleComplete(bottles[i])) {
+      const otherIdx = (i + 1) % colorCount;
+      const first = bottles[i].layers[BOTTLE_CAPACITY - 1];
+      bottles[i].layers[BOTTLE_CAPACITY - 1] = bottles[otherIdx].layers[0];
+      bottles[otherIdx].layers[0] = first;
+    }
   }
 
   // Mystery '?' layers
@@ -486,8 +489,11 @@ export function getLevelSpec(levelNumber: number): LevelSpec {
     let bestFallback: { bottles: Bottle[]; moves: number } | null = null;
     for (let attempt = 0; attempt < 48; attempt++) {
       const candidate = generateCandidateBottles(safeLevel, attempt, profile);
+      if (!hasValidMoves(candidate) || candidate.some((b) => isBottleComplete(b))) {
+        continue;
+      }
       const sol = solveLevel(candidate, 14000);
-      if (sol !== null) {
+      if (sol !== null && sol.length > 0) {
         if (sol.length >= minSolutionMoves) {
           verifiedBottles = candidate;
           break;
@@ -512,7 +518,11 @@ export function getLevelSpec(levelNumber: number): LevelSpec {
       };
       for (let attempt = 100; attempt < 130; attempt++) {
         const fallback = generateCandidateBottles(safeLevel, attempt, plainProfile);
-        if (solveLevel(fallback, 14000) !== null) {
+        if (!hasValidMoves(fallback) || fallback.some((b) => isBottleComplete(b))) {
+          continue;
+        }
+        const sol = solveLevel(fallback, 14000);
+        if (sol !== null && sol.length > 0) {
           verifiedBottles = fallback;
           break;
         }

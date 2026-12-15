@@ -1,14 +1,19 @@
 import { isValidOutcomeCgId } from './achievements';
 import { isValidTutorialTipId } from './tutorial';
-import type {
-  BoostersInventory,
-  BottleStyleId,
-  IngredientId,
-  PlayerProfile,
+import {
+  POTION_COLORS,
+  type BoostersInventory,
+  type Bottle,
+  type BottleStyleId,
+  type IngredientId,
+  type PlayerProfile,
+  type PotionColor,
+  type SavedLevelRun,
 } from './types';
 
 const STORAGE_KEY = 'solstice_sort_profile_v2';
 const LEGACY_STORAGE_KEY = 'solstice_sort_profile_v1';
+const ACTIVE_RUN_STORAGE_KEY = 'solstice_sort_active_run_v1';
 export const LIFE_REGEN_MS = 25 * 60 * 1000; // 25 minutes per life
 
 export const IN_GAME_BOOSTER_COSTS: Record<keyof BoostersInventory, number> = {
@@ -200,6 +205,103 @@ export function saveProfile(profile: PlayerProfile): void {
   } catch {
     // Ignore storage quota errors
   }
+}
+
+const VALID_COLORS = new Set<string>(Object.keys(POTION_COLORS));
+
+function isValidPotionColor(value: unknown): value is PotionColor {
+  return typeof value === 'string' && VALID_COLORS.has(value);
+}
+
+function isValidBottle(value: unknown): value is Bottle {
+  if (!value || typeof value !== 'object') return false;
+  const b = value as Partial<Bottle>;
+  if (typeof b.id !== 'string' || !Array.isArray(b.layers)) return false;
+  for (const layer of b.layers) {
+    if (
+      !layer ||
+      typeof layer !== 'object' ||
+      !isValidPotionColor((layer as { color?: unknown }).color) ||
+      typeof (layer as { hidden?: unknown }).hidden !== 'boolean'
+    ) {
+      return false;
+    }
+  }
+  const obs = b.obstacle as Record<string, unknown> | undefined;
+  if (!obs || typeof obs !== 'object' || typeof obs.type !== 'string') return false;
+  if (obs.type === 'none') return true;
+  if (obs.type === 'cork') return isValidPotionColor(obs.requiredColor);
+  if (obs.type === 'crate') return isValidPotionColor(obs.lockColor);
+  if (obs.type === 'curtain') return isValidPotionColor(obs.unlockColor);
+  return false;
+}
+
+export function loadSavedLevelRun(): SavedLevelRun | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_RUN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedLevelRun>;
+    if (
+      typeof parsed.levelNumber !== 'number' ||
+      !Number.isFinite(parsed.levelNumber) ||
+      parsed.levelNumber < 1
+    ) {
+      return null;
+    }
+    if (parsed.trialId !== null && typeof parsed.trialId !== 'string') {
+      return null;
+    }
+    if (!Array.isArray(parsed.bottles) || parsed.bottles.length === 0) {
+      return null;
+    }
+    if (!parsed.bottles.every(isValidBottle)) {
+      return null;
+    }
+    const history: Bottle[][] = Array.isArray(parsed.history)
+      ? parsed.history.filter(
+          (snap): snap is Bottle[] => Array.isArray(snap) && snap.every(isValidBottle)
+        )
+      : [];
+    return {
+      levelNumber: Math.floor(parsed.levelNumber),
+      trialId: parsed.trialId ?? null,
+      bottles: parsed.bottles,
+      history,
+      moves:
+        typeof parsed.moves === 'number' && Number.isFinite(parsed.moves)
+          ? Math.max(0, Math.floor(parsed.moves))
+          : 0,
+      elapsedSec:
+        typeof parsed.elapsedSec === 'number' && Number.isFinite(parsed.elapsedSec)
+          ? Math.max(0, Math.floor(parsed.elapsedSec))
+          : 0,
+      freeStreakUndos:
+        typeof parsed.freeStreakUndos === 'number' && Number.isFinite(parsed.freeStreakUndos)
+          ? Math.max(0, Math.floor(parsed.freeStreakUndos))
+          : 0,
+      streakAutoApplied: Boolean(parsed.streakAutoApplied),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSavedLevelRun(run: SavedLevelRun | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!run) {
+      window.localStorage.removeItem(ACTIVE_RUN_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(run));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearSavedLevelRun(): void {
+  saveSavedLevelRun(null);
 }
 
 export interface AlembicRecipe {

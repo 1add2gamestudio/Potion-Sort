@@ -111,6 +111,17 @@ export interface LevelSpec {
   mechanicsIntroduced: string[];
 }
 
+export interface SavedLevelRun {
+  levelNumber: number;
+  trialId: string | null;
+  bottles: Bottle[];
+  history: Bottle[][];
+  moves: number;
+  elapsedSec: number;
+  freeStreakUndos: number;
+  streakAutoApplied: boolean;
+}
+
 export type AppScreen =
   | 'HOME'
   | 'PLAYING'

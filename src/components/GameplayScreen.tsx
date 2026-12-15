@@ -2,17 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Star } from 'lucide-react';
 import {
   addExtraFlaskBooster,
-  applyShuffleBooster,
   canPour,
   cloneBottles,
   executePour,
-  findSmartHintMove,
   hasValidMoves,
+  isBottleComplete,
   isLevelComplete,
 } from '../game/engine';
 import { triggerSemanticHaptic, victoryHapticForTier } from '../game/haptics';
 import { useI18n } from '../game/i18n';
 import { resolveVictoryCgTier } from '../game/outcomeCg';
+import { applySafeStreakAutoPours, applySolvableShuffle } from '../game/solver';
 import {
   playAddBottleSound,
   playBottleComplete,
@@ -56,6 +56,7 @@ import {
   type LiquidLayer,
   type PlayerProfile,
   type PotionColor,
+  type SavedLevelRun,
   type TutorialTipId,
 } from '../game/types';
 import { LIQUID_3D_PALETTES } from './bottleDesigns';
@@ -119,10 +120,13 @@ interface VictoryEffectState {
 
 interface GameplayScreenProps {
   level: LevelSpec;
+  trialId?: string | null;
   isTrialMode: boolean;
   isPaused?: boolean;
   profile: PlayerProfile;
   runKey: number;
+  initialRun?: SavedLevelRun | null;
+  onSaveRun?: (run: SavedLevelRun | null) => void;
   continueGrantTick?: number;
   onPause: () => void;
   onOpenSettings: () => void;
@@ -181,10 +185,13 @@ function splitBottleRows(bottles: Bottle[]): { rows: Bottle[][]; compact: boolea
 
 export const GameplayScreen: React.FC<GameplayScreenProps> = ({
   level,
+  trialId = null,
   isTrialMode,
   isPaused = false,
   profile,
   runKey,
+  initialRun = null,
+  onSaveRun,
   continueGrantTick = 0,
   onPause,
   onOpenSettings,
@@ -198,13 +205,30 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
 }) => {
   const { t, colorName, mechanicName } = useI18n();
 
-  const [bottles, setBottles] = useState<Bottle[]>(() => cloneBottles(level.bottles));
-  const [history, setHistory] = useState<Bottle[][]>([]);
+  const initialMatchedRun =
+    initialRun &&
+    initialRun.levelNumber === level.levelNumber &&
+    initialRun.trialId === trialId &&
+    initialRun.bottles.length > 0 &&
+    !isLevelComplete(initialRun.bottles)
+      ? initialRun
+      : null;
+
+  const [bottles, setBottles] = useState<Bottle[]>(() =>
+    cloneBottles(initialMatchedRun ? initialMatchedRun.bottles : level.bottles)
+  );
+  const [history, setHistory] = useState<Bottle[][]>(() =>
+    initialMatchedRun ? initialMatchedRun.history.map((h) => cloneBottles(h)) : []
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [shakeBottleId, setShakeBottleId] = useState<string | null>(null);
-  const [moves, setMoves] = useState(0);
-  const [, setElapsedSec] = useState(0);
-  const [freeStreakUndos, setFreeStreakUndos] = useState(0);
+  const [moves, setMoves] = useState(() => (initialMatchedRun ? initialMatchedRun.moves : 0));
+  const [, setElapsedSec] = useState(() =>
+    initialMatchedRun ? initialMatchedRun.elapsedSec : 0
+  );
+  const [freeStreakUndos, setFreeStreakUndos] = useState(() =>
+    initialMatchedRun ? initialMatchedRun.freeStreakUndos : profile.streak >= 3 ? 1 : 0
+  );
   const [activePour, setActivePour] = useState<ActivePourState | null>(null);
   const [sealVisuals, setSealVisuals] = useState<
     Record<string, { pending: boolean; progress: number | null }>
@@ -219,9 +243,50 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
   const [activeMechanicTip, setActiveMechanicTip] = useState<MechanicTipId | null>(null);
 
   const wonRef = useRef(false);
-  const movesRef = useRef(0);
-  const elapsedSecRef = useRef(0);
+  const movesRef = useRef(initialMatchedRun ? initialMatchedRun.moves : 0);
+  const elapsedSecRef = useRef(initialMatchedRun ? initialMatchedRun.elapsedSec : 0);
   const bottleComboRef = useRef(0);
+  const isPausedRef = useRef(isPaused);
+  isPausedRef.current = isPaused;
+  const activePourRef = useRef(activePour);
+  activePourRef.current = activePour;
+  const initialRunRef = useRef(initialRun);
+  initialRunRef.current = initialRun;
+  const onSaveRunRef = useRef(onSaveRun);
+  onSaveRunRef.current = onSaveRun;
+  const onGiveUpRef = useRef(onGiveUp);
+  onGiveUpRef.current = onGiveUp;
+  const streakAutoAppliedRef = useRef(
+    initialMatchedRun ? initialMatchedRun.streakAutoApplied || initialMatchedRun.moves > 0 : false
+  );
+  const runInitializedRef = useRef(false);
+  const pendingStateSyncRef = useRef(false);
+  const autoDefeatTriggeredRef = useRef(false);
+  const stuckHintShownRef = useRef(false);
+  const autoDefeatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestRunSnapshotRef = useRef<{
+    levelNumber: number;
+    trialId: string | null;
+    bottles: Bottle[];
+    history: Bottle[][];
+    moves: number;
+    freeStreakUndos: number;
+  }>({
+    levelNumber: level.levelNumber,
+    trialId,
+    bottles,
+    history,
+    moves,
+    freeStreakUndos,
+  });
+  latestRunSnapshotRef.current = {
+    levelNumber: level.levelNumber,
+    trialId,
+    bottles,
+    history,
+    moves,
+    freeStreakUndos,
+  };
   const pourRafRef = useRef<number | null>(null);
   const pourSeqRef = useRef(1);
   const burstSeqRef = useRef(1);
@@ -527,6 +592,21 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
 
   useEffect(() => {
     return () => {
+      if (runInitializedRef.current && !wonRef.current) {
+        const snap = latestRunSnapshotRef.current;
+        if (snap.bottles.length > 0 && !isLevelComplete(snap.bottles)) {
+          onSaveRunRef.current?.({
+            levelNumber: snap.levelNumber,
+            trialId: snap.trialId,
+            bottles: cloneBottles(snap.bottles),
+            history: snap.history.map((h) => cloneBottles(h)),
+            moves: snap.moves,
+            elapsedSec: elapsedSecRef.current,
+            freeStreakUndos: snap.freeStreakUndos,
+            streakAutoApplied: streakAutoAppliedRef.current,
+          });
+        }
+      }
       if (pourRafRef.current !== null) {
         cancelAnimationFrame(pourRafRef.current);
       }
@@ -536,6 +616,7 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
       clearFxTimers();
       if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
       if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      if (autoDefeatTimerRef.current) clearTimeout(autoDefeatTimerRef.current);
       Object.values(sealHandlesRef.current).forEach((handle) => {
         if (handle.timer) clearTimeout(handle.timer);
         if (handle.raf !== null) cancelAnimationFrame(handle.raf);
@@ -581,8 +662,13 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
 
   useEffect(() => {
     wonRef.current = false;
-    movesRef.current = 0;
     bottleComboRef.current = 0;
+    autoDefeatTriggeredRef.current = false;
+    stuckHintShownRef.current = false;
+    if (autoDefeatTimerRef.current) {
+      clearTimeout(autoDefeatTimerRef.current);
+      autoDefeatTimerRef.current = null;
+    }
     cancelPourAnimation();
     cancelAllSealAnimations();
     clearMascotCheerTimers();
@@ -594,14 +680,47 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
     setVictoryFlyTokens([]);
     setVictoryEffect(null);
     setHudCoinBonus(0);
+    setSelectedId(null);
+
+    const candidateRun = initialRunRef.current;
+    const matchedRun =
+      candidateRun &&
+      candidateRun.levelNumber === level.levelNumber &&
+      candidateRun.trialId === trialId &&
+      candidateRun.bottles.length > 0 &&
+      !isLevelComplete(candidateRun.bottles)
+        ? candidateRun
+        : null;
+
+    if (matchedRun) {
+      const restoredBottles = cloneBottles(matchedRun.bottles);
+      const restoredHistory = matchedRun.history.map((h) => cloneBottles(h));
+      movesRef.current = matchedRun.moves;
+      elapsedSecRef.current = matchedRun.elapsedSec;
+      streakAutoAppliedRef.current = matchedRun.streakAutoApplied || matchedRun.moves > 0;
+      pendingStateSyncRef.current = true;
+      setBottles(restoredBottles);
+      setHistory(restoredHistory);
+      setMoves(matchedRun.moves);
+      setElapsedSec(matchedRun.elapsedSec);
+      setFreeStreakUndos(matchedRun.freeStreakUndos);
+      setActiveMechanicTip(null);
+      runInitializedRef.current = true;
+      return;
+    }
+
+    movesRef.current = 0;
+    elapsedSecRef.current = 0;
+    streakAutoAppliedRef.current = false;
+    pendingStateSyncRef.current = true;
     const fresh = cloneBottles(level.bottles);
+    const initialFreeUndos = profile.streak >= 3 ? 1 : 0;
     setBottles(fresh);
     setHistory([]);
-    setSelectedId(null);
     setMoves(0);
     setElapsedSec(0);
-    elapsedSecRef.current = 0;
-    setFreeStreakUndos(profile.streak >= 3 ? 1 : 0);
+    setFreeStreakUndos(initialFreeUndos);
+    runInitializedRef.current = true;
 
     const isFirstTimeBasics =
       !isTrialMode && level.levelNumber === 1 && !profile.seenTutorials.includes('basics');
@@ -619,19 +738,19 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
     if (profile.streak >= 1 && !isTrialMode && !isFirstTimeBasics) {
       const streakAtStart = profile.streak;
       const timer = setTimeout(() => {
-        if (wonRef.current || movesRef.current > 0) return;
-        let nextState = cloneBottles(fresh);
-        const autoMoves = streakAtStart >= 2 ? 2 : 1;
-        let applied = 0;
-        for (let i = 0; i < autoMoves; i++) {
-          const hint = findSmartHintMove(nextState);
-          if (!hint) break;
-          const out = executePour(nextState, hint.sourceId, hint.targetId);
-          if (!out || isLevelComplete(out.bottles)) break;
-          nextState = out.bottles;
-          applied += 1;
+        if (
+          wonRef.current ||
+          movesRef.current > 0 ||
+          isPausedRef.current ||
+          activePourRef.current !== null
+        ) {
+          return;
         }
-        if (applied > 0) {
+        const autoMoves = streakAtStart >= 2 ? 2 : 1;
+        const { bottles: nextState, applied } = applySafeStreakAutoPours(fresh, autoMoves);
+        if (applied > 0 && hasValidMoves(nextState) && !isLevelComplete(nextState)) {
+          streakAutoAppliedRef.current = true;
+          setSelectedId(null);
           setBottles(nextState);
           pushReaction(
             'dragon',
@@ -643,7 +762,27 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
       }, 240);
       return () => clearTimeout(timer);
     }
-  }, [level, runKey]);
+  }, [level, runKey, trialId]);
+
+  // Persist in-progress board state after every move, booster, or pause so leaving to Home never resets the level
+  useEffect(() => {
+    if (!runInitializedRef.current || wonRef.current) return;
+    if (pendingStateSyncRef.current) {
+      pendingStateSyncRef.current = false;
+      return;
+    }
+    if (bottles.length === 0 || isLevelComplete(bottles)) return;
+    onSaveRunRef.current?.({
+      levelNumber: level.levelNumber,
+      trialId,
+      bottles: cloneBottles(bottles),
+      history: history.map((h) => cloneBottles(h)),
+      moves,
+      elapsedSec: elapsedSecRef.current,
+      freeStreakUndos,
+      streakAutoApplied: streakAutoAppliedRef.current,
+    });
+  }, [bottles, history, moves, freeStreakUndos, isPaused, level.levelNumber, trialId]);
 
   // Pause-aware subtle level duration & bonus countdown ticker
   useEffect(() => {
@@ -660,6 +799,83 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
     () => !isLevelComplete(bottles) && !hasValidMoves(bottles),
     [bottles]
   );
+
+  const eligibleShuffleBottles = useMemo(
+    () =>
+      bottles.filter(
+        (b) => b.obstacle.type === 'none' && !isBottleComplete(b) && b.layers.length > 0
+      ).length,
+    [bottles]
+  );
+
+  const canUseUndo =
+    history.length > 0 &&
+    (freeStreakUndos > 0 ||
+      profile.boosters.undo > 0 ||
+      profile.coins >= IN_GAME_BOOSTER_COSTS.undo);
+  const canUseShuffle =
+    eligibleShuffleBottles >= 2 &&
+    (profile.boosters.shuffle > 0 || profile.coins >= IN_GAME_BOOSTER_COSTS.shuffle);
+  const canUseAddFlask =
+    bottles.filter((b) => b.isExtra).length < 2 &&
+    (profile.boosters.extraFlask > 0 || profile.coins >= IN_GAME_BOOSTER_COSTS.extraFlask);
+  const allBoostersExhausted = !canUseUndo && !canUseShuffle && !canUseAddFlask;
+
+  // Deadlock mascot guidance + automatic Defeat popup once all 3 boosters are unusable
+  useEffect(() => {
+    if (!stuck) {
+      autoDefeatTriggeredRef.current = false;
+      stuckHintShownRef.current = false;
+      if (autoDefeatTimerRef.current) {
+        clearTimeout(autoDefeatTimerRef.current);
+        autoDefeatTimerRef.current = null;
+      }
+      return;
+    }
+
+    if (isPaused || activePour || wonRef.current) return;
+
+    if (allBoostersExhausted) {
+      if (autoDefeatTriggeredRef.current) return;
+      autoDefeatTriggeredRef.current = true;
+      playErrorTap(profile.soundEnabled);
+      triggerSemanticHaptic(profile.hapticsEnabled, 'error');
+      pushReaction('dragon', t('reactStuckNoBoosters'), 0);
+
+      const completedBottles = bottles.filter((b) => isBottleComplete(b)).length;
+      const extraFlasksUsed = bottles.filter((b) => b.isExtra).length;
+
+      autoDefeatTimerRef.current = setTimeout(() => {
+        autoDefeatTimerRef.current = null;
+        if (wonRef.current || isPausedRef.current) return;
+        onGiveUpRef.current({
+          completedBottles,
+          totalBottles: level.colorCount,
+          extraFlasksUsed,
+        });
+      }, 1250);
+      return;
+    }
+
+    if (autoDefeatTimerRef.current) {
+      clearTimeout(autoDefeatTimerRef.current);
+      autoDefeatTimerRef.current = null;
+    }
+    if (!stuckHintShownRef.current) {
+      stuckHintShownRef.current = true;
+      pushReaction('fox', t('reactStuckUseBooster'), 5500);
+    }
+  }, [
+    stuck,
+    allBoostersExhausted,
+    isPaused,
+    activePour,
+    bottles,
+    level.colorCount,
+    profile.soundEnabled,
+    profile.hapticsEnabled,
+    t,
+  ]);
 
   const triggerMagicSortPour = (
     srcId: string,
@@ -835,6 +1051,7 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
 
         if (isLevelComplete(outcome.bottles)) {
           wonRef.current = true;
+          onSaveRunRef.current?.(null);
           if (!isTrialMode && level.levelNumber === 1 && !profile.seenTutorials.includes('basics')) {
             onMarkTutorialSeen?.('basics');
           }
@@ -926,6 +1143,11 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
 
   const handleShuffle = () => {
     if (wonRef.current || isPaused) return;
+    if (eligibleShuffleBottles < 2) {
+      playErrorTap(profile.soundEnabled);
+      triggerSemanticHaptic(profile.hapticsEnabled, 'error');
+      return;
+    }
     let boughtWithCoins = false;
     if (!onConsumeBooster('shuffle')) {
       if (!onBuyInGameBooster('shuffle')) {
@@ -940,7 +1162,8 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
     cancelAllSealAnimations();
     clearFxTimers();
     setHistory((h) => [...h, cloneBottles(bottles)]);
-    setBottles((curr) => applyShuffleBooster(curr, Date.now()));
+    const shuffledBottles = applySolvableShuffle(bottles, Date.now());
+    setBottles(shuffledBottles);
     setSelectedId(null);
     playShuffleSound(profile.soundEnabled);
     triggerSemanticHaptic(profile.hapticsEnabled, 'obstacleUnlock');
@@ -1330,9 +1553,9 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
         </div>
 
         {/* Stuck Deadlock Banner & First-Encounter Mechanic Tip */}
-        {(stuck || activeMechanicTip) && (
+        {((stuck && !allBoostersExhausted) || activeMechanicTip) && (
           <div className="flex flex-col items-center gap-1.5 w-full">
-            {stuck && (
+            {stuck && !allBoostersExhausted && (
               <div className="animate-mascot-cheer flex items-center gap-2 px-3 py-1 rounded-full bg-[#D91634] border-2 border-[#FFE875] text-white text-xs font-black shadow-md">
                 <img
                   src={solsticeDragonAvatarImg}
@@ -1416,7 +1639,7 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
       {/* TWO 3D MASCOTS SEATED ON TOP CABINET CORNICE LEDGE + CLOUD SPEECH BUBBLE */}
       <CabinetMascots
         cheering={mascotCheering}
-        speech={!stuck && !activeMechanicTip ? reaction : null}
+        speech={!activeMechanicTip && !(stuck && !allBoostersExhausted) ? reaction : null}
         onTriggerPreviewCheer={(who) => {
           playUiClick(profile.soundEnabled);
           triggerSemanticHaptic(profile.hapticsEnabled, 'tap');

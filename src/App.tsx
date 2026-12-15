@@ -72,17 +72,19 @@ import {
   stopPourSound,
   unlockAudioForGesture,
 } from './game/sound';
+import { isLevelComplete } from './game/engine';
 import {
   CONTINUE_COIN_COST,
-  DEFAULT_PROFILE,
   ESSENCE_POUCH_COIN_COST,
   EVENT_MILESTONES,
   FULL_LIVES_COIN_COST,
   IN_GAME_BOOSTER_COSTS,
   SINGLE_LIFE_COIN_COST,
   loadProfile,
+  loadSavedLevelRun,
   regenerateLives,
   saveProfile,
+  saveSavedLevelRun,
   type AlembicRecipe,
 } from './game/storage';
 import type {
@@ -92,6 +94,7 @@ import type {
   OutcomeCgId,
   PlayModal,
   PlayerProfile,
+  SavedLevelRun,
   TutorialTipId,
 } from './game/types';
 
@@ -111,9 +114,11 @@ export default function App() {
     getLevelSpec(profile.highestLevel)
   );
   const [activeTrialId, setActiveTrialId] = useState<string | null>(null);
+  const [savedRun, setSavedRun] = useState<SavedLevelRun | null>(() => loadSavedLevelRun());
   const [runKey, setRunKey] = useState(1);
   const [continueGrantTick, setContinueGrantTick] = useState(0);
   const [modal, setModal] = useState<PlayModal>('NONE');
+  const removeAdsReturnModalRef = useRef<PlayModal>('NONE');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [victorySnap, setVictorySnap] = useState<VictorySnapshot | null>(null);
   const [defeatSnap, setDefeatSnap] = useState<DefeatSnapshot | null>(null);
@@ -277,13 +282,38 @@ export default function App() {
     }
   }, [screen, modal]);
 
+  const updateSavedRun = useCallback((run: SavedLevelRun | null) => {
+    setSavedRun(run);
+    saveSavedLevelRun(run);
+  }, []);
+
+  const openRemoveAdsModal = useCallback((returnModal: PlayModal) => {
+    removeAdsReturnModalRef.current = returnModal;
+    setModal('REMOVE_ADS_CONFIRM');
+  }, []);
+
+  const closeRemoveAdsModal = useCallback(() => {
+    const returnModal = removeAdsReturnModalRef.current;
+    removeAdsReturnModalRef.current = 'NONE';
+    setModal(returnModal);
+  }, []);
+
   const startCampaignLevel = useCallback(
     (levelNumber: number) => {
+      const hasResumableRun = Boolean(
+        savedRun &&
+          savedRun.trialId === null &&
+          savedRun.levelNumber === levelNumber &&
+          !isLevelComplete(savedRun.bottles)
+      );
       const current = regenerateLives(profile);
-      if (current.lives <= 0) {
+      if (!hasResumableRun && current.lives <= 0) {
         setProfile(current);
         setModal('NO_LIVES');
         return;
+      }
+      if (!hasResumableRun && savedRun) {
+        updateSavedRun(null);
       }
       playPickupClink(current.soundEnabled);
       setActiveTrialId(null);
@@ -292,11 +322,19 @@ export default function App() {
       setModal('NONE');
       setScreen('PLAYING');
     },
-    [profile]
+    [profile, savedRun, updateSavedRun]
   );
 
   const startTrial = useCallback(
     (trialId: string) => {
+      const hasResumableRun = Boolean(
+        savedRun &&
+          savedRun.trialId === trialId &&
+          !isLevelComplete(savedRun.bottles)
+      );
+      if (!hasResumableRun && savedRun) {
+        updateSavedRun(null);
+      }
       playPickupClink(profile.soundEnabled);
       setActiveTrialId(trialId);
       setActiveLevel(getTrialLevelSpec(trialId));
@@ -304,7 +342,7 @@ export default function App() {
       setModal('NONE');
       setScreen('PLAYING');
     },
-    [profile.soundEnabled]
+    [profile.soundEnabled, savedRun, updateSavedRun]
   );
 
   const handleNavigate = useCallback((nextScreen: AppScreen) => {
@@ -351,7 +389,11 @@ export default function App() {
         case 'ignore':
           return;
         case 'close_modal':
-          setModal('NONE');
+          if (backStateRef.current.modal === 'REMOVE_ADS_CONFIRM') {
+            closeRemoveAdsModal();
+          } else {
+            setModal('NONE');
+          }
           return;
         case 'set_modal':
           setModal(action.modal);
@@ -435,6 +477,8 @@ export default function App() {
         e.preventDefault();
         if (modal === 'REMOVE_ADS_CONFIRM' && adRequest?.isInterstitial) {
           runAdRequest(adRequest);
+        } else if (modal === 'REMOVE_ADS_CONFIRM') {
+          closeRemoveAdsModal();
         } else if (modal === 'NO_LIVES' && screen === 'PLAYING' && profile.lives <= 0) {
           setModal('NONE');
           setScreen('HOME');
@@ -450,12 +494,13 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, modal, adRequest, profile.highestLevel, profile.lives, startCampaignLevel, toggleAllAudio]);
+  }, [screen, modal, adRequest, profile.highestLevel, profile.lives, startCampaignLevel, toggleAllAudio, closeRemoveAdsModal]);
 
   const handleVictory = (stats: {
     moves: number;
     elapsedSec: number;
   }) => {
+    updateSavedRun(null);
     const trialMeta = activeTrialId
       ? EVENT_TRIALS.find((t) => t.id === activeTrialId)
       : null;
@@ -567,6 +612,7 @@ export default function App() {
       }
       deductLifeAndResetStreak();
     }
+    updateSavedRun(null);
     setModal('NONE');
     setRunKey((k) => k + 1);
   };
@@ -638,6 +684,7 @@ export default function App() {
       }
       deductLifeAndResetStreak();
     }
+    updateSavedRun(null);
     setModal('NONE');
     setRunKey((k) => k + 1);
   };
@@ -918,10 +965,11 @@ export default function App() {
     if (adRequest?.isInterstitial && adRequest.pendingNextLevel) {
       const targetLvl = adRequest.pendingNextLevel;
       setAdRequest(null);
+      removeAdsReturnModalRef.current = 'NONE';
       startCampaignLevel(targetLvl);
       return;
     }
-    setModal('NONE');
+    closeRemoveAdsModal();
   };
 
   const handleNextLevelFromVictory = () => {
@@ -981,17 +1029,20 @@ export default function App() {
               onOpenSettings={() => setModal('SETTINGS')}
               onOpenLivesModal={() => setModal('NO_LIVES')}
               onOpenDailyReward={handleOpenDailyRewardFromHome}
-              onOpenRemoveAds={() => setModal('REMOVE_ADS_CONFIRM')}
+              onOpenRemoveAds={() => openRemoveAdsModal('NONE')}
             />
           )}
 
           {screen === 'PLAYING' && (
             <GameplayScreen
               level={activeLevel}
+              trialId={activeTrialId}
               isTrialMode={Boolean(activeTrialId)}
               isPaused={modal !== 'NONE'}
               profile={profile}
               runKey={runKey}
+              initialRun={savedRun}
+              onSaveRun={updateSavedRun}
               continueGrantTick={continueGrantTick}
               onPause={() => setModal('PAUSED')}
               onOpenSettings={() => setModal('SETTINGS')}
@@ -1048,7 +1099,7 @@ export default function App() {
               onBuyEssencePouch={handleBuyEssencePouch}
               onBuySingleLife={handleBuySingleLife}
               onRefillLives={handleRefillAllLives}
-              onOpenRemoveAds={() => setModal('REMOVE_ADS_CONFIRM')}
+              onOpenRemoveAds={() => openRemoveAdsModal('NONE')}
               onBack={() => setScreen('HOME')}
             />
           )}
@@ -1076,6 +1127,10 @@ export default function App() {
                 runAdRequest(adRequest);
                 return;
               }
+              if (modal === 'REMOVE_ADS_CONFIRM') {
+                closeRemoveAdsModal();
+                return;
+              }
               if (modal === 'NO_LIVES' && screen === 'PLAYING' && profile.lives <= 0) {
                 setModal('NONE');
                 setScreen('HOME');
@@ -1094,7 +1149,9 @@ export default function App() {
               runAdRequest(req);
             }}
             onCompleteAd={handleCompleteAd}
-            onOpenRemoveAds={() => setModal('REMOVE_ADS_CONFIRM')}
+            onOpenRemoveAds={() =>
+              openRemoveAdsModal(modal === 'AD_SIMULATION' ? 'NONE' : modal)
+            }
             onConfirmRemoveAds={handleConfirmRemoveAds}
             onBuySingleLife={handleBuySingleLife}
             onRefillLivesWithCoins={handleRefillAllLives}
@@ -1104,16 +1161,6 @@ export default function App() {
             onSelectLanguage={(language) =>
               setProfile((curr) => ({ ...curr, language }))
             }
-            onResetSave={() => {
-              setPendingDailyReward(null);
-              setAdRequest(null);
-              setActiveTrialId(null);
-              setActiveLevel(getLevelSpec(1));
-              clearsSinceInterstitialRef.current = 0;
-              setProfile({ ...DEFAULT_PROFILE, lastLifeTimestamp: Date.now() });
-              setModal('NONE');
-              setScreen('HOME');
-            }}
           />
           {exitToastVisible && (
             <div

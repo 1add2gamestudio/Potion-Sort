@@ -14,6 +14,15 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
     }
 
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        // ATT request must not rely solely on
+        // UIApplicationDelegate.applicationDidBecomeActive: with the scene
+        // lifecycle (and SDK delegate swizzling) that callback apparently
+        // never fired on device. AdsBootstrap guards on ATT status and a
+        // pending flag, so calling from both places cannot double-prompt.
+        AdsBootstrap.handleDidBecomeActive()
+    }
+
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         SceneDelegateProxy.shared.scene(scene, openURLContexts: URLContexts)
     }

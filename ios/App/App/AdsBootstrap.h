@@ -12,7 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)startWithApplication:(UIApplication *)application
                launchOptions:(nullable NSDictionary<UIApplicationLaunchOptionsKey, id> *)launchOptions;
 
-/// Call from applicationDidBecomeActive(_:) — triggers the ATT prompt via the SDK.
+/// Call from applicationDidBecomeActive(_:) — requests ATT via the system
+/// framework (the SDK call alone never presented the prompt), then notifies the SDK.
 + (void)handleDidBecomeActive;
 
 /// Call from application(_:open:options:) — forwards the URL to the SDK (Facebook etc.).

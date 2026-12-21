@@ -12,7 +12,7 @@ import {
 import { triggerSemanticHaptic, victoryHapticForTier } from '../game/haptics';
 import { useI18n } from '../game/i18n';
 import { resolveVictoryCgTier } from '../game/outcomeCg';
-import { applySafeStreakAutoPours, applySolvableShuffle } from '../game/solver';
+import { applySolvableShuffle } from '../game/solver';
 import {
   playAddBottleSound,
   playBottleComplete,
@@ -735,33 +735,9 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
       pushReaction('fox', t('reactNewCraft', { name: mechanicName(level.mechanicsIntroduced[0]) }));
     }
 
-    if (profile.streak >= 1 && !isTrialMode && !isFirstTimeBasics) {
-      const streakAtStart = profile.streak;
-      const timer = setTimeout(() => {
-        if (
-          wonRef.current ||
-          movesRef.current > 0 ||
-          isPausedRef.current ||
-          activePourRef.current !== null
-        ) {
-          return;
-        }
-        const autoMoves = streakAtStart >= 2 ? 2 : 1;
-        const { bottles: nextState, applied } = applySafeStreakAutoPours(fresh, autoMoves);
-        if (applied > 0 && hasValidMoves(nextState) && !isLevelComplete(nextState)) {
-          streakAutoAppliedRef.current = true;
-          setSelectedId(null);
-          setBottles(nextState);
-          pushReaction(
-            'dragon',
-            streakAtStart >= 3
-              ? t('reactStreakBoost3', { n: streakAtStart, count: applied })
-              : t('reactStreakBoost', { n: streakAtStart, count: applied })
-          );
-        }
-      }, 240);
-      return () => clearTimeout(timer);
-    }
+    // Streak opening auto-pours are disabled: the mascot pour could leave the
+    // opening board in a bad/unsolvable state. The streak free undo (3+)
+    // above remains. Mascot visuals/reactions are unchanged.
   }, [level, runKey, trialId]);
 
   // Persist in-progress board state after every move, booster, or pause so leaving to Home never resets the level

@@ -5,7 +5,7 @@ import {
   getUnclaimedCgRewardCount,
   getUnclaimedCgRewardTotalCoins,
 } from '../game/achievements';
-import { MONETIZATION_ENABLED } from '../game/adService';
+import { MONETIZATION_ENABLED, REMOVE_ADS_IAP_ENABLED } from '../game/adService';
 import { triggerSemanticHaptic } from '../game/haptics';
 import { useI18n } from '../game/i18n';
 import { EVENT_TRIALS, getSawtoothProfile } from '../game/levelGenerator';

@@ -325,7 +325,7 @@ export const TitleHomeScreen: React.FC<TitleHomeScreenProps> = ({
           </div>
 
           {/* Remove Ads / Ad-Free Entitlement Badge */}
-          {MONETIZATION_ENABLED && (
+          {MONETIZATION_ENABLED && REMOVE_ADS_IAP_ENABLED && (
           <button
             type="button"
             onClick={() => {

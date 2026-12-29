@@ -487,7 +487,7 @@ export const ShopView: React.FC<{
       onBack={onBack}
     >
       {/* Remove All Ads Featured Entitlement Card */}
-      {MONETIZATION_ENABLED && (
+      {MONETIZATION_ENABLED && REMOVE_ADS_IAP_ENABLED && (
       <div className="candy-panel-frame p-4 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-sm font-black text-[#FFF9D6] game-stroke-xs">

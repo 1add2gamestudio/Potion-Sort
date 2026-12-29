@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Award, CheckCircle2, Crown, Eye, Gift, Play, Sparkles, Tv, Vibrate } from 'lucide-react';
 import type { AdRequest } from '../game/adService';
-import { MONETIZATION_ENABLED } from '../game/adService';
+import { MONETIZATION_ENABLED, REMOVE_ADS_IAP_ENABLED } from '../game/adService';
 import { getDailyCalendarStates, type DailyRewardGrant } from '../game/dailyReward';
 import { isNativeHapticsSupported, triggerSemanticHaptic } from '../game/haptics';
 import { useI18n } from '../game/i18n';
@@ -338,7 +338,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
                 </div>
               )}
 
-              {MONETIZATION_ENABLED && !profile.adsRemoved && (
+              {MONETIZATION_ENABLED && REMOVE_ADS_IAP_ENABLED && !profile.adsRemoved && (
                 <div className="rounded-xl px-2.5 py-1.5 bg-[#FFF3D1] border border-[#E6B85C] text-[10px] font-bold text-[#7A440B] flex items-center justify-between gap-2">
                   <span className="truncate">{t('adTipLine')}</span>
                   <button
@@ -848,7 +848,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
                 </span>
               </button>
 
-              {adRequest.isInterstitial && !profile.adsRemoved && (
+              {adRequest.isInterstitial && REMOVE_ADS_IAP_ENABLED && !profile.adsRemoved && (
                 <button
                   type="button"
                   onClick={() => {

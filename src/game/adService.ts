@@ -14,6 +14,14 @@ import type { PlayerProfile } from './types';
  */
 export const MONETIZATION_ENABLED = true;
 
+/**
+ * REMOVE-ADS IAP SWITCH (2026-12-29: shelved by owner)
+ * false = hide every Remove Ads entry; rewarded + interstitial ads still run.
+ * Flip to true only after the IAP exists in App Store Connect
+ * (Paid Apps agreement + bank/tax required first).
+ */
+export const REMOVE_ADS_IAP_ENABLED = false;
+
 export type AdPlacementKind =
   | 'interstitial_next_level'
   | 'rewarded_life'

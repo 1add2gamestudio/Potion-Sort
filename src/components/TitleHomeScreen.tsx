@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Award, Gift } from 'lucide-react';
 import { CG_ACHIEVEMENTS } from '../game/achievements';
-import { MONETIZATION_ENABLED } from '../game/adService';
+import { MONETIZATION_ENABLED, REMOVE_ADS_IAP_ENABLED } from '../game/adService';
 import { isDailyRewardAvailable } from '../game/dailyReward';
 import { triggerSemanticHaptic } from '../game/haptics';
 import { useI18n } from '../game/i18n';

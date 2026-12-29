@@ -694,7 +694,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
               </div>
             </div>
 
-            {MONETIZATION_ENABLED && (
+            {MONETIZATION_ENABLED && REMOVE_ADS_IAP_ENABLED && (
               <div className="space-y-2">
                 <button
                   type="button"

@@ -10,7 +10,7 @@
                launchOptions:(NSDictionary<UIApplicationLaunchOptionsKey, id> *)launchOptions {
     // Per 《iOS SDK接入文档》: enable logs during integration/testing.
     // TODO before App Store submission: set ExAdsNSLogEnable to NO.
-    [[ExAdsHeader shareHeader] ExAdsNSLogEnable:YES];
+    [[ExAdsHeader shareHeader] ExAdsNSLogEnable:NO];
     [[ExAdsHeader shareHeader] ExAdsApplication:application
                 didFinishLaunchingWithOptions:launchOptions];
 }
